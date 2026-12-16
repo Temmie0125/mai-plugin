@@ -35,6 +35,9 @@ test('parseComArgs：缺参/非数字/越界分别回 usage/nan/ds/acc', () => {
   // 边界内放行
   assert.deepEqual(parseComArgs('15 101'), { ds: 15, acc: 101 })
   assert.deepEqual(parseComArgs('0 0'), { ds: 0, acc: 0 })
+  // 第三个参数 AP / AP+ 计入单曲 +1
+  assert.deepEqual(parseComArgs('13.6 100.5 AP'), { ds: 13.6, acc: 100.5, ap: true })
+  assert.deepEqual(parseComArgs('13.6 100.5 ap+'), { ds: 13.6, acc: 100.5, ap: true })
 })
 
 test('formatComResult：锚点值与原 maicom.js 同口径（分档/系数/取整）', () => {
@@ -71,6 +74,13 @@ test('formatComResult：展示的评级系数/评价必与 lib/calc.js 的分档
     assert.ok(text.includes(`评价：${rate}\n`), `acc=${acc} 评价行应等于 computeRating 分档`)
     assert.ok(text.endsWith(`DX Rating：${rating}`), `acc=${acc} 取整值应等于 computeRating`)
   }
+})
+
+test('formatComResult：AP / AP+ 单曲 Rating 额外 +1（取整后加 1）', () => {
+  assert.match(formatComResult(14.9, 100.5), /DX Rating：335$/)
+  assert.match(formatComResult(14.9, 100.5, { ap: true }), /DX Rating：336$/)
+  // 101 与 100.5 同样按 100.5 截断，AP 均 +1
+  assert.match(formatComResult(15, 101, { ap: true }), /DX Rating：338$/)
 })
 
 test('comUsage / COM_ERROR_TEXT：沿用原 maicom.js 文案', () => {

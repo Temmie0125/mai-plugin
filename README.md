@@ -8,7 +8,7 @@
 <img alt="GitHub stars" src="https://img.shields.io/github/stars/Temmie0125/mai-plugin?style=social"/>
 
 [![version](https://img.shields.io/badge/插件版本-0.1.0-9cf?style=flat-square)](./)
-[![version](https://img.shields.io/badge/舞萌DX-2026-9cf?style=flat-square)](./)
+[![version](https://img.shields.io/badge/舞萌DX-2027-9cf?style=flat-square)](./)
 [![TrssYunzai](https://img.shields.io/badge/TRSS--Yunzai-v3.0-9cf?style=flat-square&logo=dependabot)](../../TimeRainStarSky/Yunzai)
 
 
@@ -56,7 +56,7 @@ TRSS-Yunzai v3 舞萌DX（maimai DX）查询插件 —— 移植自 [nonebot-plu
 #mai guess / guessill / letter（开字母）/ fortune（今日舞萌）/ rand / rise / com|calc|计算 <定数> <达成率>
 #   rand 定数支持字面/小数/区间：rand 13 / rand 14.9 / rand 13-14（口语「随个」同）
 #   游戏进行中：开 <一个字符> 翻开所有该字符 · #mai tips 提示 · #mai ans 答案 · guess on|off|reset 群开关
-#   com|calc|计算：单曲 Rating 计算器（免绑定），如 #mai calc 13.6 100.5
+#   com|calc|计算：单曲 Rating 计算器（免绑定），如 #mai calc 13.6 100.5（第三参数写 AP/AP+ 计入单曲 +1）
 #mai suggest [平均|定数] [阈值Rating] —— 推分建议：五个达成率目标档位各推 5 张（含未玩谱面，排除新歌）
 #   默认按定数差值(官方−拟合定数)推荐；「平均」按全服平均达成率；各档定数窗口宽 0.3、每降一档上移 0.3
 #   （互不重叠，无重复推荐）；阈值 Rating 缺省取当前向上取整到下一 500 档(12500→13000)（@他人可查对方）

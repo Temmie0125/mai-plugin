@@ -32,8 +32,9 @@ export const COM_ERROR_TEXT = {
 /**
  * 解析参数串（原 maicom.js 语义收编）：两段空白分隔，达成率容忍尾随 %；
  * 范围沿用原版：定数 0~15、达成率 0~101（>100.5 的部分计算时截断）
+ * 第三个参数可写 AP / AP+（或 任意位额外参数里含 AP 标记）计入单曲 +1；其余多余参数仍忽略。
  * @param {string} raw
- * @returns {{ds:number, acc:number} | {error:'usage'|'nan'|'ds'|'acc'}}
+ * @returns {{ds:number, acc:number, ap?:boolean} | {error:'usage'|'nan'|'ds'|'acc'}}
  */
 export function parseComArgs(raw) {
   const args = (raw || '').trim().split(/\s+/).filter(Boolean)
@@ -45,7 +46,8 @@ export function parseComArgs(raw) {
   if (Number.isNaN(ds) || Number.isNaN(acc)) return { error: 'nan' }
   if (ds < 0 || ds > 15) return { error: 'ds' }
   if (acc < 0 || acc > 101) return { error: 'acc' }
-  return { ds, acc }
+  const ap = args.slice(2).some(a => /^ap\+?$/i.test(a))
+  return ap ? { ds, acc, ap } : { ds, acc }
 }
 
 /**
@@ -53,10 +55,11 @@ export function parseComArgs(raw) {
  * （BASE_RA_SPP / computeRating 内部分档表一致），展示值必与评分自洽。
  * @param {number} ds 谱面定数
  * @param {number} acc 达成率（百分数值，如 100.5）
+ * @param {{ap?: boolean}} [opts] ap=true 时按 AP / AP+ 计入单曲 +1
  */
-export function formatComResult(ds, acc) {
+export function formatComResult(ds, acc, { ap = false } = {}) {
   const coeff = getBaseRa(acc)
-  const [rating, rate] = computeRating(ds, acc, { israte: true })
+  const [rating, rate] = computeRating(ds, acc, { israte: true, ap })
   return [
     `谱面定数：${ds.toFixed(1)}`,
     `达成率：${acc.toFixed(4)}%`,
@@ -88,7 +91,7 @@ export class MaiRating extends MaiPlugin {
       await this.reply(parsed.error === 'usage' ? comUsage(H()) : COM_ERROR_TEXT[parsed.error], true)
       return true
     }
-    await this.reply(formatComResult(parsed.ds, parsed.acc), true)
+    await this.reply(formatComResult(parsed.ds, parsed.acc, { ap: parsed.ap }), true)
     return true
   }
 }

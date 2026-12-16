@@ -135,6 +135,8 @@ test('versionOrder：version_int 折算版本代（子版本归入所在代）',
   assert.equal(fib.versionOrder(15000), 5, 'ORANGE PLUS')
   assert.equal(fib.versionOrder(20106), 13, 'でらっくす代内追加曲归入 20000 块')
   assert.equal(fib.versionOrder(25504), 19, 'PRiSM PLUS')
+  assert.equal(fib.versionOrder(26000), 20, 'CiRCLE')
+  assert.equal(fib.versionKanji(26004), '丸')
   assert.equal(fib.versionOrder(9999), 0, '越界下探到首代')
   assert.equal(fib.versionOrder('x'), -1, '无法解析')
   assert.equal(fib.versionKanji(20106), '熊華')

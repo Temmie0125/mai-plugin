@@ -241,11 +241,24 @@ test('合成成绩：字段自洽（rating / rate / 定数 / 难度）', () => {
   assert.equal(r.level_index, li)
   assert.equal(r.level_value, s.difficulties[li].level_value)
   assert.equal(r.achievements, 101)
-  assert.equal(r.rating, computeRating(r.level_value, 101))
+  assert.equal(r.rating, computeRating(r.level_value, 101, { fc: 'app' }))
   // rate 必须是小写 RANK_SP 键，渲染层才会查到图标（views.js 的 RANK_MAP[info.rate]）
   assert.equal(r.rate, 'sssp')
   assert.ok(RANK_MAP[r.rate], 'rate 应能映射到评级图标')
   assert.equal(built.summary, '101.0000% FDX+ 5★ AP+')
+})
+
+test('AP / AP+ 模拟成绩单曲 Rating +1，FC/FC+ 不加', () => {
+  const s = song()
+  const li = 3
+  const rating = raw => build(raw, s, li).record.rating
+  const base = computeRating(13.5, 99)
+  assert.equal(rating('白潘 99.00 FC'), base)
+  assert.equal(rating('白潘 99.00 FC+'), base)
+  assert.equal(rating('白潘 99.00 AP'), base + 1)
+  assert.equal(rating('白潘 99.00 AP+'), base + 1)
+  // 理论（AP+）必然是 AP+ ⇒ 含 +1
+  assert.equal(rating('白潘 理论'), computeRating(13.5, 101, { fc: 'app' }))
 })
 
 test('横幅文案逐字', () => {

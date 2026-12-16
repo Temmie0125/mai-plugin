@@ -281,11 +281,12 @@ test('merge：DF 缺白谱由 LXNS 补挂（append_missing_difficulty 只补 Re:
   assert.equal(song.difficulties[4].level_value, 9.9)
 })
 
-test('回归：落雪独有曲的 isnew 按大版本块判定，不按子版本', () => {
+test('回归：落雪独有曲的 isnew 按最近两个大版本块判定，不按子版本', () => {
   // 症状：水鱼曲库滞后于落雪时才有落雪独有曲；其 `difficulty.version` 是**子版本**
   // （实测 25504），而 `versions[].version` 是**大版本**（25500），源侧 `newVersion === base.version`
   // 恒为假 ⇒ 恰是当期的新曲全被判进旧版池 B35、进不了新曲池（实测 2026-09-16：10 个条目，
   // 例 11820 Xaleid◆scopiX）。口径应与 version_str 一致——都按大版本块（`ver - ver%100`）。
+  // 2027 CiRCLE 起 Best15 收录最近两个版本（当期 + 上一期），故大版本块取最近两块。
   const lxSong = (id, title, ver) => ({
     id, title, artist: 'A', genre: 'maimai', bpm: 180, version: ver,
     difficulties: {
@@ -297,13 +298,22 @@ test('回归：落雪独有曲的 isnew 按大版本块判定，不按子版本'
     },
   })
   const lxnsList = {
-    songs: [lxSong(1820, '当期新曲', 25504), lxSong(1800, '上期曲', 25004)],
+    songs: [
+      lxSong(1820, '当期新曲', 25504),
+      lxSong(1800, '上期曲', 25004),
+      lxSong(1780, '更早曲', 24504),
+    ],
     genres: [],
-    versions: [{ id: 23, title: '舞萌DX 2025', version: 25000 }, { id: 24, title: '舞萌DX 2026', version: 25500 }],
+    versions: [
+      { id: 21, title: '舞萌DX 2024', version: 24000 },
+      { id: 23, title: '舞萌DX 2025', version: 25000 },
+      { id: 24, title: '舞萌DX 2026', version: 25500 },
+    ],
   }
   const { list } = mergeMusicData({ divingFishList: [], lxnsList, statsMap: {} })
   assert.equal(list.byId(11820).isnew, true, '子版本 25504 属于当期大版本 25500 ⇒ 应进新曲池')
-  assert.equal(list.byId(11800).isnew, false, '上期大版本块不得进新曲池')
+  assert.equal(list.byId(11800).isnew, true, '上一期大版本块 25000 同属 Best15 最近两版 ⇒ 进新曲池')
+  assert.equal(list.byId(11780).isnew, false, '更早的大版本块不得进新曲池')
   assert.equal(list.byId(11820).version_str, 'maimai でらっくす PRiSM PLUS', 'version_str 同按大版本块查表')
   assert.equal(list.byId(11820).version_int, 25504, 'version_int 仍存落雪原样的子版本（不改语义）')
 })

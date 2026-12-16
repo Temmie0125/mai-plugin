@@ -4,7 +4,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computeRating, dxStar, getBaseRa, qqhash } from '../lib/calc.js'
+import { computeRating, dxStar, getBaseRa, isAllPerfect, qqhash } from '../lib/calc.js'
 import { RANK_MAP, RANK_PLUS, COMBO_MAP, SYNC_MAP, LEVEL_INDEX_MAP, DX_CN_VERSION } from '../lib/constants.js'
 import { coloumWidth, changeColumnWidth, pyFloat, pyRound2 } from '../lib/render/textwidth.js'
 
@@ -20,6 +20,24 @@ test('computeRating 基础档位', () => {
   const [ra, rate] = computeRating(15.0, 100.5, { israte: true })
   assert.equal(rate, 'SSSp')
   assert.equal(ra, Math.floor(15.0 * 1.005 * 22.4))
+})
+
+test('AP / AP+ 单曲 Rating 额外 +1（FC/FC+ 不加，仅凭达成率不自动加）', () => {
+  assert.equal(isAllPerfect('ap'), true)
+  assert.equal(isAllPerfect('app'), true)
+  assert.equal(isAllPerfect('AP'), true)
+  assert.equal(isAllPerfect('fc'), false)
+  assert.equal(isAllPerfect(null), false)
+  // 14.9 定数 100.5%：floor(14.9×1.005×22.4)=335，AP/AP+ → 336
+  assert.equal(computeRating(14.9, 100.5), 335)
+  assert.equal(computeRating(14.9, 100.5, { fc: 'ap' }), 336)
+  assert.equal(computeRating(14.9, 100.5, { fc: 'app' }), 336)
+  assert.equal(computeRating(14.9, 100.5, { fc: 'fc' }), 335)
+  assert.equal(computeRating(14.9, 100.5, { fc: 'fcp' }), 335)
+  assert.equal(computeRating(14.9, 100.5, { ap: true }), 336)
+  // israte 的 Rating 同样含 +1，评价名不受影响；onlyrate 仍只回评价
+  assert.deepEqual(computeRating(14.9, 100.5, { israte: true, fc: 'ap' }), [336, 'SSSp'])
+  assert.equal(computeRating(14.9, 100.5, { onlyrate: true, fc: 'ap' }), 'SSSp')
 })
 
 test('dxStar 阈值', () => {
@@ -51,6 +69,7 @@ test('常量表派生（RANK_MAP/COMBO_MAP/SYNC_MAP 与源一致）', () => {
   assert.equal(SYNC_MAP.fdxp, 'FSDp')
   assert.equal(LEVEL_INDEX_MAP['14+'], 21)
   assert.equal(DX_CN_VERSION['舞萌DX 2026'][1], 'maimai でらっくす PRiSM PLUS')
+  assert.equal(DX_CN_VERSION['舞萌DX 2027'][1], 'maimai でらっくす CiRCLE')
 })
 
 test('qqhash 与 Python 实现一致（固定日期锁值）', () => {

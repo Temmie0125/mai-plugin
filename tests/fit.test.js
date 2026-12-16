@@ -47,7 +47,7 @@ function rec(song_id, achievements = 100.5, level_index = 3, extra = {}) {
 }
 
 /** 达成率 100.5（baseRa 22.4）下 fit_diff → 拟合 rating */
-const fitRa = ds => computeRating(ds, 100.5)
+const fitRa = ds => computeRating(ds, 100.5, { fc: 'ap' })
 
 test('isnew 分池：true → B15 池，false → B35 池（SD/DX 不是分池依据）', () => {
   // 两首歌 type 都写成 SD，只有 isnew 不同 —— 证明分池看 isnew 而非 type
@@ -113,7 +113,7 @@ test('难度位越界：level_index 超出 difficulties 长度 → 跳过', () =
 test('floor 口径锁值（需求文档样例）', () => {
   // fit_diff = 4.0895606834601415, ach = 100.5 → floor(4.0895… × 1.005 × 22.4) = 92
   const lib = mkLib([{ song_id: 4000, isnew: false, fit_diff: 4.0895606834601415 }])
-  const { best50 } = fitBest50([rec(4000, 100.5)], { totalList: lib })
+  const { best50 } = fitBest50([rec(4000, 100.5, 3, { fc: 'fc' })], { totalList: lib })
   assert.equal(best50.sd.length, 1)
   assert.equal(best50.sd[0].rating, 92)
   assert.equal(best50.sd_total, 92)
@@ -141,7 +141,7 @@ test('覆写口径：只改 level_value / rating，其余字段保留真实值',
   )
   const item = best50.sd[0]
   assert.equal(item.level_value, 12.5, '★ 覆写为拟合定数')
-  assert.equal(item.rating, computeRating(12.5, 99.1234), '★ 覆写为拟合 rating')
+  assert.equal(item.rating, computeRating(12.5, 99.1234, { fc: 'app' }), '★ 覆写为拟合 rating（AP+ 含 +1）')
   assert.equal(item.achievements, 99.1234, '达成率保留真实值')
   assert.equal(item.fc, 'app')
   assert.equal(item.fs, 'fsdp')
@@ -150,6 +150,17 @@ test('覆写口径：只改 level_value / rating，其余字段保留真实值',
   assert.equal(item.song_name, 'S6000')
   assert.equal(item.type, 'SD', '经 Best50 工厂归一后 type 仍为大写')
 })
+
+test('AP / AP+ 加成：拟合 Rating 与真实口径一致 +1，FC 不加', () => {
+  const lib = mkLib([{ song_id: 1, isnew: false, fit_diff: 13.0 }])
+  const ratingOf = extra => fitBest50([rec(1, 100.5, 3, extra)], { totalList: lib }).best50.sd[0].rating
+  const base = computeRating(13.0, 100.5)
+  assert.equal(ratingOf({ fc: 'fc' }), base)
+  assert.equal(ratingOf({ fc: 'fcp' }), base)
+  assert.equal(ratingOf({ fc: 'ap' }), base + 1)
+  assert.equal(ratingOf({ fc: 'app' }), base + 1)
+})
+
 
 test('D2 边界：缺失全在旧版本池 ⇒ 不影响 B15 池（§4.3 实测结论）', () => {
   const newSpecs = Array.from({ length: 20 }, (_, i) => ({ song_id: 2000 + i, isnew: true, fit_diff: 12 + i * 0.1 }))

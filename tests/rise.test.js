@@ -178,15 +178,16 @@ test('给出目标等级时按 level 精确筛选（不下发定数区间）', (
   assert.equal(captured.level_value, null)
 })
 
-test('sd / dx 走不同版本池（dx=最新版本；sd=最新版本之前的全部）', async () => {
+test('sd / dx 走不同版本池（dx=最近两个版本；sd=这两个版本之前的全部）', async () => {
   const { ALL_VERSION, DX_CN_VERSION } = await import('../lib/constants.js')
   const vals = Object.values(DX_CN_VERSION)
-  const newest = vals[vals.length - 1][vals[vals.length - 1].length - 1]
+  const recent = vals.slice(-2).map(v => v[v.length - 1])
+  assert.deepEqual(recent, ['maimai でらっくす PRiSM PLUS', 'maimai でらっくす CiRCLE'])
   const b50 = fullHalf('sd', 200)
   let captured = null
   const probe = { filter: (opts) => { captured = opts; return [] } }
   getRiseScoreList(new Map(), 'dx', b50, '13', null, { totalList: probe })
-  assert.equal(captured.version_str, newest)
+  assert.deepEqual(captured.version_str, recent)
   getRiseScoreList(new Map(), 'sd', b50, '13', null, { totalList: probe })
-  assert.deepEqual(captured.version_str, ALL_VERSION.slice(0, ALL_VERSION.indexOf(newest)))
+  assert.deepEqual(captured.version_str, ALL_VERSION.slice(0, ALL_VERSION.indexOf(recent[0])))
 })
