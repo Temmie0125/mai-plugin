@@ -235,13 +235,14 @@ test('筛选：版本（含 舞/霸 全景、真超檄 组合、可加「代」�
     assert.equal(tri.match(null, song({ version_str: v })), true, `真超檄应含 ${v}`)
   }
   assert.equal(tri.match(null, song({ version_str: 'maimai ORANGE' })), false)
-  // 版本字表成员全部可解析（含需求未列的 镜/彩/丸）
-  for (const ch of '真超檄橙暁晓桃櫻樱紫菫堇白雪輝辉舞霸熊華华爽煌星宙祭祝双宴镜彩丸') {
+  // 版本字表成员全部可解析（含需求未列的 镜/彩/丸/廻）
+  for (const ch of '真超檄橙暁晓桃櫻樱紫菫堇白雪輝辉舞霸熊華华爽煌星宙祭祝双宴镜彩丸廻') {
     assert.ok(resolveVariant(ch), `版本字应可解析：${ch}`)
   }
   assert.equal(resolveVersion('镜').versions.includes('maimai でらっくす PRiSM'), true)
   assert.equal(resolveVersion('彩').versions.includes('maimai でらっくす PRiSM PLUS'), true)
   assert.equal(resolveVersion('丸').versions.includes('maimai でらっくす CiRCLE'), true)
+  assert.equal(resolveVersion('廻').versions.includes('maimai でらっくす CiRCLE'), true)
 })
 
 test('筛选：类型与难度', () => {

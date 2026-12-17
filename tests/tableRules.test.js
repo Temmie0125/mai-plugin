@@ -224,7 +224,7 @@ test('牌子条件图为原样发送的 JPEG（源 image_to_base64 同款，不�
   if (!fs.existsSync(file)) return
   const buf = fs.readFileSync(file)
   assert.equal(buf.subarray(0, 3).toString('hex'), 'ffd8ff', '应为合法 JPEG')
-  // 源图 1440×6020（勿"顺手优化"缩小：源是原样直发）
+  // 源图 1440×6320（3.1.8 资源包更新牌子条件图；勿"顺手优化"缩小：源是原样直发）
   let i = 2
   let dim = null
   while (i < buf.length) {
@@ -236,7 +236,7 @@ test('牌子条件图为原样发送的 JPEG（源 image_to_base64 同款，不�
     }
     i += 2 + buf.readUInt16BE(i + 2)
   }
-  assert.deepEqual(dim, [1440, 6020])
+  assert.deepEqual(dim, [1440, 6320])
 })
 
 test('版本进度规则：命中（子命令「进度」+ 口语「真极舞进度」）', () => {

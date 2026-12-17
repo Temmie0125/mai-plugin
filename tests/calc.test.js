@@ -69,7 +69,7 @@ test('常量表派生（RANK_MAP/COMBO_MAP/SYNC_MAP 与源一致）', () => {
   assert.equal(SYNC_MAP.fdxp, 'FSDp')
   assert.equal(LEVEL_INDEX_MAP['14+'], 21)
   assert.equal(DX_CN_VERSION['舞萌DX 2026'][1], 'maimai でらっくす PRiSM PLUS')
-  assert.equal(DX_CN_VERSION['舞萌DX 2027'][1], 'maimai でらっくす CiRCLE')
+  assert.deepEqual(DX_CN_VERSION['舞萌DX 2027'], ['丸&廻', 'maimai でらっくす CiRCLE'])
 })
 
 test('qqhash 与 Python 实现一致（固定日期锁值）', () => {
