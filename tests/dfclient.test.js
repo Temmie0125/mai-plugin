@@ -48,6 +48,19 @@ function stubFetch(route) {
 
 const findCall = (calls, frag) => calls.find(c => c.url.includes(frag))
 
+/** 临时注入水鱼 OAuth 配置（只改内存缓存，不写用户 yaml） */
+async function withCfg(patch, fn) {
+  const Config = (await import('../lib/config.js')).default
+  const orig = Config.config.config
+  Config.config.config = { ...Config.getConfig('config'), ...patch }
+  try {
+    return await fn()
+  } finally {
+    if (orig === undefined) delete Config.config.config
+    else Config.config.config = orig
+  }
+}
+
 test('准备：动态载入被测模块（logger 打桩须先于 service 顶层求值）', async () => {
   ({ DivingFishAPI } = await import('../lib/client/divingfish.js'))
   ;({ getPlayerResult } = await import('../lib/handler.js'))
@@ -108,11 +121,113 @@ test('queryUserRecords：records 缺失时回退空数组', async () => {
 // getPlayerResult
 // =====================================================================
 
-test('getPlayerResult：openid 无 QQ → 直接给水鱼引导，不发请求', async () => {
+test('getPlayerResult：缺少可用用户标识 → 直接给水鱼引导，不发请求', async () => {
   const calls = stubFetch(() => ({ body: {} }))
-  const hint = await getPlayerResult({ key: 'openid-abc', qqid: null, service: 'df' })
+  const hint = await getPlayerResult({ key: '', qqid: null, service: 'df' })
   assert.ok(hint?.dfHint, '应返回 DF_QQ_HINT 引导对象')
   assert.equal(calls.length, 0, '不得发起任何网络请求')
+})
+
+test('getPlayerResult：openid 用户凭 OAuth subject 查 /player/records（不携带 qq）', async () => {
+  await withCfg({ dfClientId: 'cid-openid', dfClientSecret: 'sec-openid' }, async () => {
+    const { subjectRef } = await import('../lib/client/divingfishOauth.js')
+    const calls = stubFetch((u) => u.includes('/oauth/token')
+      ? { body: { access_token: 'TK-OPENID', expires_in: 300 } }
+      : {
+          body: {
+            records: [{
+              song_id: 9, title: 'T', level: '13', level_index: 3, type: 'SD', ds: 13, ra: 300,
+              achievements: 100.5, dxScore: 1000,
+            }],
+          },
+        })
+
+    const out = await getPlayerResult({ key: 'OPENID-ABC', qqid: null, service: 'df' })
+
+    const tokenCall = findCall(calls, '/oauth/token')
+    assert.ok(tokenCall, '应先换票')
+    assert.ok(tokenCall.body.includes(`subject=ref%3A${subjectRef('OPENID-ABC')}`),
+      '换票 subject 应为 openid 的 ref 摘要')
+    const recordsCall = findCall(calls, '/player/records')
+    assert.ok(recordsCall, '应打到 /player/records')
+    assert.equal(recordsCall.headers.Authorization, 'Bearer TK-OPENID')
+    assert.doesNotMatch(recordsCall.url, /[?&]qq=/, 'Bearer 查询不得携带 qq 参数')
+    assert.equal(out.length, 1)
+    assert.equal(out[0].song_id, 9)
+  })
+})
+
+test('queryUserB50：仅 subject 时走 Bearer，请求体不带 qq/username', async () => {
+  await withCfg({ dfClientId: 'cid-b50', dfClientSecret: 'sec-b50' }, async () => {
+    const calls = stubFetch((u) => u.includes('/oauth/token')
+      ? { body: { access_token: 'TK-B50', expires_in: 300 } }
+      : {
+          body: {
+            nickname: 'N', rating: 15000, additional_rating: 22, plate: '舞神', username: 'u',
+            charts: { sd: [], dx: [] },
+          },
+        })
+
+    const api = new DivingFishAPI({ subject: 'OPENID-B50' })
+    const out = await api.queryUserB50()
+
+    const call = findCall(calls, '/query/player')
+    assert.ok(call, '应打到 /query/player')
+    assert.equal(call.headers.Authorization, 'Bearer TK-B50')
+    const body = JSON.parse(call.body)
+    assert.equal(body.b50, true)
+    assert.equal('qq' in body, false, 'OAuth 查询不得携带 qq')
+    assert.equal('username' in body, false, 'OAuth 查询不得携带 username')
+    assert.equal(out.nickname, 'N')
+  })
+})
+
+test('OAuth 401 刷新重试：换新令牌后重试请求携带新 Bearer', async () => {
+  await withCfg({ dfClientId: 'cid-401', dfClientSecret: 'sec-401' }, async () => {
+    let tokenCalls = 0
+    let playerCalls = 0
+    const calls = stubFetch((u) => {
+      if (u.includes('/oauth/token')) {
+        tokenCalls++
+        return { body: { access_token: tokenCalls === 1 ? 'TK-OLD' : 'TK-NEW', expires_in: 300 } }
+      }
+      playerCalls++
+      if (playerCalls === 1) return { status: 401, body: {} }
+      return {
+        body: {
+          nickname: 'N', rating: 15000, additional_rating: 22, plate: '舞神', username: 'u',
+          charts: { sd: [], dx: [] },
+        },
+      }
+    })
+
+    const api = new DivingFishAPI({ subject: 'OPENID-401' })
+    const out = await api.queryUserB50()
+
+    assert.equal(out.nickname, 'N')
+    const playerCallList = calls.filter(c => c.url.includes('/query/player'))
+    assert.equal(playerCallList.length, 2)
+    assert.equal(playerCallList[0].headers.Authorization, 'Bearer TK-OLD')
+    assert.equal(playerCallList[1].headers.Authorization, 'Bearer TK-NEW',
+      '401 重试应携带刷新后的令牌')
+  })
+})
+
+test('getBest50：openid 用户走 OAuth Bearer 获取 B50', async () => {
+  const { getBest50 } = await import('../lib/handler.js')
+  await withCfg({ dfClientId: 'cid-best50', dfClientSecret: 'sec-best50' }, async () => {
+    const calls = stubFetch((u) => u.includes('/oauth/token')
+      ? { body: { access_token: 'TK-BEST50', expires_in: 300 } }
+      : { body: { nickname: 'N', rating: 15000, additional_rating: 22, plate: '舞神', username: 'u', charts: { sd: [], dx: [] } } })
+
+    const out = await getBest50({ key: 'OPENID-BEST50', qqid: null, service: 'df' })
+
+    assert.ok(Array.isArray(out), '应返回 [player, best50]')
+    const call = findCall(calls, '/query/player')
+    assert.ok(call)
+    assert.equal(call.headers.Authorization, 'Bearer TK-BEST50')
+    assert.equal('qq' in JSON.parse(call.body), false)
+  })
 })
 
 test('getPlayerResult：落雪 → GET /scores，映射为 PlayedResult[]', async () => {

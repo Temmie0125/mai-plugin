@@ -152,7 +152,7 @@ export class MaiScore extends MaiPlugin {
     // 但**用户名方式**在水鱼侧不支持（V12）：records 缓存按请求者键归属，代查他人会串号；
     // 而按用户名现拉全量又得在「写缓存」的护栏上开洞（D17）。@他人已覆盖「查朋友」的需求。
     if (allPerfect && username && effectiveService(user) !== 'lxns') {
-      await this.reply(`水鱼 AP50 仅支持绑定账号查询（可 @ 他人）；用户名方式请改用落雪数据源，或「#${H()} bind qq <QQ号>」后按账号查询。`, true)
+      await this.reply(`水鱼 AP50 仅支持绑定账号查询（可 @ 他人）；用户名方式请改用落雪数据源。`, true)
       return true
     }
 

@@ -22,7 +22,7 @@ TRSS-Yunzai v3 舞萌DX（maimai DX）查询插件 —— 移植自 [nonebot-plu
 
 有任何问题/建议/反馈请及时在[Issues](https://github.com/Temmie0125/mai-plugin/issues)提出。欢迎[PR](https://github.com/Temmie0125/mai-plugin/pulls)。
 
-同时兼容 **OneBot（QQ 号）** 与 **官方 QQBot（openid）** 两种事件协议：绑定与查询以平台用户标识原样落库。openid 环境下水鱼查分器按 QQ 代查受限——可发送 `#mai bind qq <你的QQ号>` 主动补充游戏 QQ 解锁水鱼（`bind qq clear` 解除）；落雪数据源无需 QQ、全功能可用。
+同时兼容 **OneBot（QQ 号）** 与 **官方 QQBot（openid）** 两种事件协议：绑定与查询以平台用户标识原样落库。官方 QQBot 环境也可直接发送 `#mai bind df` 通过 OAuth 绑定水鱼（无需先补充 QQ，水鱼以本地用户标识的 sha256 摘要定位授权账号）；`#mai bind qq <你的QQ号>` 仅用于别名申请/投票及按 QQ 公开查询（`bind qq clear` 解除）；落雪数据源同样无需 QQ、全功能可用。
 
 ---
 
@@ -154,12 +154,12 @@ git clone https://github.com/Temmie0125/mai-plugin mai-plugin   # 或直接解�
 装有 Guoba-Plugin 时可在面板中直接修改以上配置项。
 
 > [!NOTE]
-> 使用水鱼 OAuth 绑定时，用户发送 `#mai bind df`，BOT 会返回一条授权链接：打开链接并登录水鱼账号，确认页面上显示的绑定身份后点击「同意授权」，再把**页面给出的确认码发回给 BOT**，绑定即告完成。确认码形如 `BCDF-GHJK-LMNP`，只能使用一次，且只能由发起绑定的本人回填——这一步确认「点同意的人」和「发起绑定的人」是同一个人，请勿使用或转发他人发来的确认码。绑定关系与授权范围保存在水鱼服务端，BOT只保管应用凭据，不保存任何用户令牌；用户可随时在 https://auth.diving-fish.com/apps 撤销授权。未绑定的用户仍可使用 `#mai b50` 指令。
+> 使用水鱼 OAuth 绑定时，用户发送 `#mai bind df`，BOT 会返回一条授权链接：打开链接并登录水鱼账号，确认页面上显示的绑定身份后点击「同意授权」，再把**页面给出的确认码发回给 BOT**，绑定即告完成。**OneBot 与官方 QQBot（openid）均可直接绑定，无需先执行 `#mai bind qq`**；绑定身份以本地用户标识（QQ 号或 openid）的摘要定位，不要求提供 QQ 号。确认码形如 `BCDF-GHJK-LMNP`，只能使用一次，且只能由发起绑定的本人回填——这一步确认「点同意的人」和「发起绑定的人」是同一个人，请勿使用或转发他人发来的确认码。绑定关系与授权范围保存在水鱼服务端，BOT只保管应用凭据，不保存任何用户令牌；用户可随时在 https://auth.diving-fish.com/apps 撤销授权。未绑定的 OneBot 用户仍可使用 `#mai b50` 指令（公开 QQ 查询）；官方 QQBot 环境完成 `#mai bind df` 后 B50 也通过 OAuth Bearer 查询。
 >
-> **从旧版本升级的用户请重新执行一次 `#mai bind df`**：旧流程把链接发出去即算完成、并未向水鱼核对，「绑定过」不等于授权已经建立；现在只有收到确认码并兑换成功才会回「授权完成」。
+> **从旧版本升级的用户请重新执行一次 `#mai bind df`**：旧流程把链接发出去即算完成、并未向水鱼核对，「绑定过」不等于授权已经建立；现在只有收到确认码并兑换成功才会回「授权完成」。**曾通过 `#mai bind qq` 补充 QQ 后再绑定水鱼的官方 QQBot 用户**：新版本改用 openid 摘要作为绑定身份，需重新执行一次 `#mai bind df`（QQBot 用户的旧映射按 qqid 建立）。
 
 > [!WARNING]
-> 水鱼查分器已**全面废弃开发者 token**（源上游 v3.1.5，2026-11-02）：本插件不再发送该凭据，也不再调用 `/dev/*`、`/query/plate` 等旧端点。除 `#mai b50` 走公开接口外，其余全量成绩功能（完成表、牌子表、进度、单曲成绩、上分推荐等）**必须 OAuth 授权**。请申请 OAuth 应用并配置 `dfClientId` 与 `dfClientSecret`；未配置或未完成「绑定水鱼」的用户仅可使用 `#mai b50`。
+> 水鱼查分器已**全面废弃开发者 token**（源上游 v3.1.5，2026-11-02）：本插件不再发送该凭据，也不再调用 `/dev/*`、`/query/plate` 等旧端点。除未授权时的公开 `#mai b50` 外，其余全量成绩功能（完成表、牌子表、进度、单曲成绩、上分推荐等）**必须 OAuth 授权**。请申请 OAuth 应用并配置 `dfClientId` 与 `dfClientSecret`；未配置或未完成「绑定水鱼」的用户（OneBot）仅可使用 `#mai b50`，官方 QQBot 环境需完成 `#mai bind df` 后使用 B50 与全量成绩。官方 QQBot（openid）环境在完成 OAuth 绑定后，B50 等也会通过 `/query/player` 的 Bearer 令牌查询，同样不依赖 QQ 号。
 >
 > 您在申请水鱼 OAuth 应用时，请至少勾选「读取你在查分器的资料（Rating、姓名框等）」和「读取你的舞萌 DX 成绩」两项权限。`dfScope` 是绑定时向用户申请的范围（默认只申请「读取你的舞萌 DX 成绩」，Guoba 面板中为多选，多个权限用空格隔开），不能超出您申请应用时获得的权限。权限不足本插件对应功能将无法工作。
 

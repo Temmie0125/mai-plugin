@@ -137,7 +137,7 @@
         "title": "bind qq",
         "params": "<QQ号>",
         "eg": "#{head} bind qq 114514",
-        "desc": "(官方Bot)提供QQ以解锁水鱼限制; clear解除"
+        "desc": "(官方Bot)补充游戏QQ(别名投票/按QQ公开查询); 水鱼授权无需; clear解除"
       },
       {
         "title": "unbind",

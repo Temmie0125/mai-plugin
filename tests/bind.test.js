@@ -153,8 +153,18 @@ test('divingfishOauth：subjectRef/bindingLabel/TokenCache', async () => {
   const { subjectRef, bindingLabel, TokenCache } = await import('../lib/client/divingfishOauth.js')
   const ref = subjectRef(114514)
   assert.match(ref, /^[0-9a-f]{64}$/) // sha256 hex
+  // OneBot 用户键是数字串，与旧版按数字 qqid 计算的摘要完全一致（存量绑定不失效）
+  assert.equal(ref, subjectRef('114514'))
   assert.equal(bindingLabel(114514), 'QQ 11**14')
   assert.equal(bindingLabel(123), 'QQ 123')
+  // 非数字身份（官方 QQBot openid）：同样生成 64 位摘要，展示串脱敏且不超过 64 字符
+  const openidRef = subjectRef('OPENID-ABCDEFGH-123456')
+  assert.match(openidRef, /^[0-9a-f]{64}$/)
+  assert.notEqual(openidRef, ref)
+  const openidLabel = bindingLabel('OPENID-ABCDEFGH-123456')
+  assert.match(openidLabel, /^用户 /)
+  assert.ok(openidLabel.length <= 64)
+  assert.ok(!openidLabel.includes('ABCDEFGH'))
 
   // clock 注入口：过期判定含 30s 余量
   let now = 1000
@@ -163,6 +173,99 @@ test('divingfishOauth：subjectRef/bindingLabel/TokenCache', async () => {
   assert.equal(cache.get('ref'), 'tok')
   now = 1000 + 100 - 30 + 1 // 余量边界后
   assert.equal(cache.get('ref'), null)
+})
+
+test('水鱼设备授权：openid 作为 subject_ref，请求不含 qq 字段', async () => {
+  const Config = (await import('../lib/config.js')).default
+  const { subjectRef } = await import('../lib/client/divingfishOauth.js')
+  const { bindDivingfish } = await import('../lib/handler.js')
+  const orig = Config.config.config
+  const origFetch = globalThis.fetch
+  const calls = []
+  Config.config.config = { ...Config.getConfig('config'), dfClientId: 'cid-dev', dfClientSecret: 'sec-dev' }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), body: init.body ? String(init.body) : '' })
+    return {
+      status: 200,
+      ok: true,
+      url: String(url),
+      text: async () => JSON.stringify({
+        verification_uri_complete: 'https://auth.diving-fish.com/device?user_code=BCDF-GHJK',
+        expires_in: 600,
+      }),
+    }
+  }
+  try {
+    const res = await bindDivingfish('OPENID-BIND-1')
+    assert.match(res.verification_uri_complete, /auth\.diving-fish\.com/)
+    const call = calls.find(c => c.url.includes('/oauth/device_authorization'))
+    assert.ok(call, '应调用 device_authorization')
+    const form = new URLSearchParams(call.body)
+    assert.equal(form.get('subject_ref'), subjectRef('OPENID-BIND-1'))
+    assert.match(form.get('binding_label'), /^用户 /)
+    assert.equal(form.get('handoff'), 'code')
+    assert.equal(form.has('qq'), false)
+    assert.ok(!call.body.includes('OPENID-BIND-1'), '原始 openid 不得发送给水鱼')
+  } finally {
+    globalThis.fetch = origFetch
+    if (orig === undefined) delete Config.config.config
+    else Config.config.config = orig
+  }
+})
+
+test('bindDfCmd：QQBot openid 用户无需 qqid 即可直接发起水鱼授权', async () => {
+  const Config = (await import('../lib/config.js')).default
+  const database = await import('../lib/database.js')
+  const { MaiBind } = await import('../apps/bind.js')
+  const { subjectRef } = await import('../lib/client/divingfishOauth.js')
+  const dir = mkdtempSync(path.join(tmpdir(), 'mai-bind-df-'))
+  database.setDataRoot(dir)
+  await database.load()
+  const orig = Config.config.config
+  const origFetch = globalThis.fetch
+  const calls = []
+  Config.config.config = { ...Config.getConfig('config'), dfClientId: 'cid-bind-df', dfClientSecret: 'sec-bind-df' }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), body: init.body ? String(init.body) : '' })
+    return {
+      status: 200,
+      ok: true,
+      url: String(url),
+      text: async () => JSON.stringify({
+        verification_uri_complete: 'https://auth.diving-fish.com/device?user_code=BCDF-GHJK',
+        expires_in: 600,
+      }),
+    }
+  }
+  const openid = 'OPENID-DF-BIND-1'
+  const e = {
+    self_id: '10000', user_id: openid, isGroup: false, isPrivate: true,
+    msg: '#mai bind df', message: [],
+  }
+  const inst = new MaiBind()
+  const replies = []
+  inst.e = e
+  inst.reply = async msg => { replies.push(String(msg)); return { message_id: 'auth-link-1' } }
+  try {
+    await inst.bindDfCmd(e)
+    const text = replies.join('\n')
+    assert.match(text, /auth\.diving-fish\.com\/device/)
+    assert.match(text, /「用户 /)
+    assert.doesNotMatch(text, /bind qq/, '不应再要求先补充 QQ')
+    assert.equal(database.getUser(openid).qqid, undefined)
+    const call = calls.find(c => c.url.includes('/oauth/device_authorization'))
+    assert.ok(call, '应直接发起水鱼设备授权')
+    const form = new URLSearchParams(call.body)
+    assert.equal(form.get('subject_ref'), subjectRef(openid))
+    assert.ok(!call.body.includes(openid), '原始 openid 不得发送给水鱼')
+  } finally {
+    inst.finish('waitDfCode')
+    inst.finish('waitLxnsCode')
+    globalThis.fetch = origFetch
+    if (orig === undefined) delete Config.config.config
+    else Config.config.config = orig
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 // ---- 水鱼确认码提取（源 extract_confirmation_code；bc19b45 前的 a841433 引入）----

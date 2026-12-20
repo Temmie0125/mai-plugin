@@ -122,7 +122,7 @@ export class MaiGlobal extends MaiPlugin {
   async myRank(e) {
     const got = await getUserAndAuth(e, { autoCreate: true, allowAt: true })
     if (!got) return true
-    const text = await handleErrors(async () => await myRatingRankingText(got.user.qqid))
+    const text = await handleErrors(async () => await myRatingRankingText(got.user))
     await this.reply(text, true)
     return true
   }

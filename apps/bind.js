@@ -97,8 +97,8 @@ const BIND_GUIDE = [
   '请指定要绑定的类型：',
   `・#${H()} bind lxns —— 绑定落雪查分器（授权后可查询/切换到落雪数据源）`,
   `・#${H()} bind fc [好友码] —— 只绑好友码（免授权；可查 B50 / AP50 / 单曲，不带参数时按 QQ 解析）`,
-  `・#${H()} bind df —— 绑定水鱼查分器（授权后 BOT 可代查您的水鱼成绩）`,
-  `・#${H()} bind qq <QQ号> —— 官方QQBot 环境补充游戏 QQ（解锁水鱼查询）`,
+  `・#${H()} bind df —— 绑定水鱼查分器（OAuth 授权，官方QQBot 亦无需先补充 QQ）`,
+  `・#${H()} bind qq <QQ号> —— 官方QQBot 环境补充游戏 QQ（别名投票/按 QQ 公开查询用）`,
   `・#${H()} unbind <lxns|df|qq> 解除绑定 · #${H()} source 切换数据源`,
 ].join('\n')
 
@@ -159,16 +159,6 @@ export function classifyBindFcError(error) {
 
 const DIVINGFISH_OAUTH_ERROR = 'BOT管理员尚未配置水鱼查分器 OAuth 应用，无法进行绑定授权。'
 const DIVINGFISH_BIND_FAILED_MSG = '发起水鱼授权失败：水鱼账号服务可能暂时不可用，请稍后再试。'
-
-/**
- * 水鱼授权缺游戏 QQ（官方QQBot openid 环境未 bind qq）时的引导。
- * 刻意不用查询侧总引导 DF_QQ_HINT：此处已在绑定流程内，直接给「补 QQ → 重新授权」
- * 两步；也避免与 QQBot 的「绑定水鱼」指引按钮互相打转（点了按钮又回总引导）。
- */
-const DF_BIND_NEED_QQ = () =>
-  '当前环境读不到 QQ 号，水鱼授权需先补充游戏 QQ 作为绑定标识。\n'
-    + `※ 发送「#${H()} bind qq <你的QQ号>」（仅存本插件本地，不会发给水鱼），`
-    + `再重新发送「#${H()} bind df」完成授权。`
 
 /** 水鱼绑定指令展示名（文案内指路统一走它；实际两种写法都可触发） */
 const DF_BIND_CMD = () => `#${H()} bind df`
@@ -314,15 +304,15 @@ export async function settleAuthMessages(e, { success = false } = {}) {
 
 const BIND_QQ_HELP = [
   `用法：#${H()} bind qq <你的QQ号>（解除：bind qq clear）`,
-  '※ 官方QQBot 环境只有 openid、读不到 QQ 号；水鱼查分器按 QQ 代查需你主动提供一次，',
-  '   仅写入本插件本地数据（data/user.json），用于水鱼授权与查询。',
+  '※ 官方QQBot 环境只有 openid、读不到 QQ 号；水鱼 OAuth 绑定无需补充 QQ，',
+  '   该 QQ 仅用于别名申请/投票及按 QQ 公开查询，写入本插件本地数据（data/user.json）。',
 ].join('\n')
 
 const UNBIND_HELP = [
   `用法：#${H()} unbind <lxns|df|qq>（别名：解绑）`,
   '・lxns/落雪：清除本地落雪凭据与好友码；指针在落雪时自动切回水鱼',
   '・df/水鱼：清本地令牌缓存并提供服务端撤销页（水鱼凭据不落 BOT）',
-  '・qq：解除「bind qq」补充的游戏 QQ（官方QQBot 水鱼将重新受限）',
+  '・qq：解除「bind qq」补充的游戏 QQ（别名投票/按 QQ 公开查询将受限；水鱼 OAuth 不受影响）',
 ].join('\n')
 
 /** 水鱼授权文案（源 DIVINGFISH_AUTHORIZE_MSG：回填确认码版，3 步；导出供单测锁值） */
@@ -435,18 +425,15 @@ export class MaiBind extends MaiPlugin {
     }
     const got = await getUserAndAuth(e, { autoCreate: true, allowAt: false })
     if (!got) return true
-    if (!Number.isInteger(got.user.qqid) || got.user.qqid <= 0) {
-      // 官方QQBot(openid)环境无水鱼授权所需的游戏 QQ（绑定标识）
-      await this.reply(DF_BIND_NEED_QQ(), true)
-      return true
-    }
+    // OAuth 主体标识用稳定的 user.key（OneBot=数字QQ串、QQBot=openid），无需先 bind qq
+    const subject = got.user.key
     try {
-      const authorization = await bindDivingfish(got.user.qqid)
+      const authorization = await bindDivingfish(subject)
       // 单一会话不变量：发起新绑定即作废落雪等码会话（源 pending_bindings 每 (self_id, user_id) 仅一条）
       this.finish('waitLxnsCode')
       rememberAuthLink(e, await this.reply(divingfishAuthorizeMsg(cfg, {
         ...authorization,
-        binding_label: bindingLabel(got.user.qqid),
+        binding_label: bindingLabel(subject),
       }), true))
       this.setContext('waitDfCode', false, DIVINGFISH_SESSION_TTL, DIVINGFISH_TIMEOUT_MSG())
     } catch (error) {
@@ -464,7 +451,7 @@ export class MaiBind extends MaiPlugin {
     return true
   }
 
-  /** #mai bind qq <QQ号>：官方QQBot(openid) 环境主动补充游戏 QQ（解锁水鱼）；bind qq clear 解除 */
+  /** #mai bind qq <QQ号>：官方QQBot(openid) 环境补充游戏 QQ（别名投票/按 QQ 公开查询）；bind qq clear 解除 */
   async bindQqCmd(e) {
     const args = ((e.msg.match(REG_BIND_QQ()) || [])[1] || '').trim()
     const got = await getUserAndAuth(e, { autoCreate: true, allowAt: false })
@@ -480,7 +467,10 @@ export class MaiBind extends MaiPlugin {
     }
     if (['clear', '解除', '解绑', '清除'].includes(args.toLowerCase())) {
       database.updateUser(got.user.key, { qqid: null })
-      await this.reply('已解除游戏 QQ 绑定，水鱼查分器功能将不可用（可随时重新 bind qq 补充）。', true)
+      await this.reply(
+        '已解除游戏 QQ 绑定（别名申请/投票及按 QQ 公开查询将受限；水鱼 OAuth 查询不受影响）。',
+        true,
+      )
       return true
     }
     if (!/^\d{5,12}$/.test(args)) {
@@ -491,7 +481,7 @@ export class MaiBind extends MaiPlugin {
     database.updateUser(got.user.key, { qqid: qq })
     await this.reply(
       `已绑定游戏 QQ「${qq}」。\n` +
-      `※ 官方QQBot 环境无法自读 QQ 号，水鱼查分器现在起可用：发送「#${H()} bind df」完成授权后即可查分。`,
+      `※ 该 QQ 用于别名申请/投票及按 QQ 公开查询；水鱼授权请直接发送「#${H()} bind df」，无需先补充 QQ。`,
       true,
     )
     return true
@@ -569,13 +559,8 @@ export class MaiBind extends MaiPlugin {
     if (!got) return true
     // 单一会话不变量：水鱼绑定动作取代落雪等码会话
     this.finish('waitLxnsCode')
-    if (!Number.isInteger(got.user.qqid) || got.user.qqid <= 0) {
-      this.finish('waitDfCode')
-      await this.reply(DF_BIND_NEED_QQ(), true)
-      return true
-    }
     try {
-      await completeDivingfishBinding(got.user.qqid, code)
+      await completeDivingfishBinding(got.user.key, code)
       this.finish('waitDfCode')
       await this.reply(`${DIVINGFISH_BIND_SUCCESS_MSG}\n${await settleAuthMessages(e, { success: true })}`, true)
     } catch (error) {
@@ -636,7 +621,7 @@ export class MaiBind extends MaiPlugin {
       // 服务端 on-behalf：本地无凭据；清进程内令牌缓存并给出撤销页
       try {
         const { tokens, subjectRef } = await import('../lib/client/divingfishOauth.js')
-        if (Number.isInteger(user.qqid) && user.qqid > 0) tokens.discard(subjectRef(user.qqid))
+        if (user.key != null && user.key !== '') tokens.discard(subjectRef(user.key))
       } catch { /* 缓存清理失败不影响解绑语义 */ }
       let tail = ''
       if (effectiveService(user) === 'df' && (user.accessToken || user.refreshToken)) {
@@ -654,7 +639,10 @@ export class MaiBind extends MaiPlugin {
 
     // qq：清除补充的游戏 QQ
     database.updateUser(user.key, { qqid: null })
-    await this.reply(`已解除游戏 QQ 绑定，水鱼查分器将恢复受限（可随时「#${H()} bind qq」重新补充）。`, true)
+    await this.reply(
+      `已解除游戏 QQ 绑定（别名申请/投票及按 QQ 公开查询将受限；水鱼 OAuth 查询不受影响，可随时「#${H()} bind qq」重新补充）。`,
+      true,
+    )
     return true
   }
 
