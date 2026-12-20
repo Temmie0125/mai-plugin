@@ -45,6 +45,7 @@ TRSS-Yunzai v3 舞萌DX（maimai DX）查询插件 —— 移植自 [nonebot-plu
 #   DX 分数必须带 dx 前缀（dx1145 / dx99%），星数写 N星。缺省：理论 → FDX+/5星/AP+，其余 → FDX/3星/FC+
 #mai song <曲名|ID> / search <关键词> / what <词>
 #   检索语法：search 定数14+ / 定数14-15 / bpm200-300 / 物量300-500（区间用 - 或 ~，尾部数字为页码）
+#   曲名/别名检索支持模糊匹配（日文曲名打错部分假名仍可命中）；官方QQBot 文本候选列表为可点击蓝色指令链（点击填命令到输入框）
 #mai fsline [难度色]<曲名|ID|别名> [达成率]
 #   分数线成图（四张表全由物量推出）；难度色与曲名顺序可互换，达成率可省略
 #mai table <定数> / plate <条件或版本称号> / plateinfo / progress / list

@@ -14,7 +14,7 @@
  * - what / 「XX是什么歌」：本地别名 → 柚子投票态 → id → 标题链（口语正则保留，priority 1500）
  *   投票态查询带 5s 超时（ALIAS_QUERY_TIMEOUT），且可由 aliasOnlineQuery 整体关闭
  */
-import { MaiPlugin } from '../lib/qqbot.js'
+import { MaiPlugin, isQQBot, commandLink, cmdHead } from '../lib/qqbot.js'
 import Config, { head } from '../lib/config.js'
 import { getUserAndAuth } from '../lib/user.js'
 import { drawChartInfo, drawSongList, drawVoteList, sortVotes, hasNumericQq, ALIAS_QQ_HINT } from '../lib/handler.js'
@@ -23,6 +23,7 @@ import { mai, ensureReady, updateLocalAlias, rebuildAliasFromCache } from '../li
 import { YuzuChaNAPI } from '../lib/client/yuzuchan.js'
 import { awaitPickSong, handlePickSong } from '../lib/pickSong.js'
 import { resolveDesigner, collectDesigners } from '../lib/variantSpec.js'
+import { fuzzySearchSongs } from '../lib/fuzzy.js'
 
 const H = () => head()
 
@@ -39,6 +40,9 @@ const REG_ALIAS_APPLY = () => new RegExp(`^[#/]${H()}\\s*(?:alias\\s+apply|申�
 const REG_ALIAS_VOTE = () => new RegExp(`^[#/]${H()}\\s*(?:alias\\s+vote|同意别名|vote)(?:\\s+(.+))?\\s*$`)
 const REG_ALIAS_VOTES = () => new RegExp(`^[#/]${H()}\\s*(?:alias\\s+votes|当前投票)(?:\\s+(.+))?\\s*$`)
 const REG_WHAT_SAY = () => new RegExp(`^(.+)是(什么|啥)歌[？?]?([0-9]+)?$`)
+// 口语「XX有什么别名 / id 799有什么别名 / id799有什么别名」（上游 mai_alias.py 同款，
+// 兼容「别称」与全/半角问号；宿主把字符串规则编译为无 flags 正则，故用 [iI][dD] 表达大小写）
+const REG_ALIAS_SAY = () => /^(?:[iI][dD](?=[\s0-9]))?\s?(.+?)\s*有什么别[名称][？?]?\s*$/
 
 const isFloat = v => !Number.isNaN(parseFloat(v))
 
@@ -92,7 +96,15 @@ export function parseSongQuery(rawArgs) {
     } else {
       title = list.join(' ')
     }
-    return { result: mai.totalList.filter({ title }), page, source: 'title' }
+    const exact = mai.totalList.filter({ title })
+    if (exact.length) return { result: exact, page, source: 'title' }
+    // 标题子串 0 命中 → 模糊匹配兜底（Jaro-Winkler，同 phi-plugin fuzzysongsnick）：
+    // 日文曲名打错部分假名（长音/促音/浊点等）仍能命中
+    const fuzzy = fuzzySearchSongs(title, {
+      totalList: mai.totalList,
+      totalAliasList: mai.totalAliasList,
+    })
+    return { result: fuzzy, page, source: fuzzy.length ? 'fuzzy' : 'title' }
   }
 
   // 定数 / bpm：区间必须显式连接符（- 或 ~，含全角 ～/－）；无连接符双数字 = 单值 + 页码
@@ -219,6 +231,19 @@ function songLine(song) {
   return `「${song.song_id}」`.padEnd(7) + ' ' + song.song_name
 }
 
+/**
+ * 曲目候选行：QQBot 环境写成 Markdown 蓝色指令链（点击把 `#mai song <id>` 填进输入框，
+ * 不自动发送——与快捷按钮同一交互约定）；OneBot/其他环境保持纯文本行。
+ * 仅在未触发图片列表的文本列表路径调用，图片列表原样出图。
+ */
+export function songCandidateLines(songs, e) {
+  const qqbot = isQQBot(e)
+  return songs.map(song => {
+    const line = songLine(song)
+    return qqbot ? commandLink(line, `#${cmdHead()} song ${song.song_id}`) : line
+  })
+}
+
 export class MaiSong extends MaiPlugin {
   constructor() {
     super({
@@ -271,10 +296,13 @@ export class MaiSong extends MaiPlugin {
     const got = await getUserAndAuth(e, { requireAuth: true, checkSkip: true, botName: botName() })
     const user = got?.user ?? null
 
-    // 别名来源多命中：按「什么歌」通道同款给提示头 + id 精确查询指引（源查歌通道无头，
-    // 但别名直查是本插件友好化扩展，多曲时需要说明来源与下一步）
+    // 多命中提示头：别名来源保留「相同别名」说明；其余（标题/模糊检索）统一「您要找的是不是」，
+    // 与「什么歌」通道单曲命中的提示语一致。文本列表（≤5）在 QQBot 下由候选行渲染为蓝色指令链
     const aliasHeader = source === 'alias' && songs.length > 1
       ? `找到 ${songs.length} 个相同别名的曲目：`
+      : null
+    const header = songs.length > 1
+      ? (aliasHeader || '您要找的是不是：')
       : null
     const idHint = aliasHeader ? `※ 发送「#${H()} song <ID>」可直接查询指定曲目` : null
 
@@ -282,11 +310,11 @@ export class MaiSong extends MaiPlugin {
       const payload = await drawChartInfo(songs[0], user)
       await this.reply(toSegment(payload), true, { qqBtn: { name: 'chart', songId: songs[0].song_id } })
     } else if (songs.length <= 5) {
-      const body = songs.map(songLine).join('\n')
-      await this.reply(aliasHeader ? [aliasHeader, body, idHint].join('\n') : body, true)
+      const body = songCandidateLines(songs, e).join('\n')
+      await this.reply(header ? [header, body, idHint].filter(Boolean).join('\n') : body, true)
     } else {
       const image = await drawSongList(songs, page)
-      await this.reply(aliasHeader ? [aliasHeader, toSegment(image), idHint] : toSegment(image), true)
+      await this.reply(header ? [header, toSegment(image), idHint].filter(Boolean) : toSegment(image), true)
     }
     return true
   }
@@ -334,9 +362,7 @@ export class MaiSong extends MaiPlugin {
     if (aliasData.length) {
       if (aliasData.length !== 1) {
         let msg = `找到${aliasData.length}个相同别名的曲目：\n`
-        for (const song of aliasData) {
-          msg += `${song.song_id}：${song.song_name}\n`
-        }
+        msg += songCandidateLines(aliasData, e).join('\n') + '\n'
         msg += `※ 发送「#${H()} song <ID>」可直接按曲目 ID 查询`
         await this.reply(msg.trim(), true)
         return true
@@ -377,7 +403,19 @@ export class MaiSong extends MaiPlugin {
     }
 
     // 标题
-    const result = mai.totalList.filter({ title: name })
+    let result = mai.totalList.filter({ title: name })
+    let fuzzy = false
+    if (result.length === 0) {
+      // 标题子串 0 命中 → 模糊匹配兜底（同查歌族 fuzzysongsnick 口径）
+      const fuzzyResult = fuzzySearchSongs(name, {
+        totalList: mai.totalList,
+        totalAliasList: mai.totalAliasList,
+      })
+      if (fuzzyResult.length) {
+        result = fuzzyResult
+        fuzzy = true
+      }
+    }
     if (result.length === 0) {
       await this.reply(errorMsg, true)
     } else if (result.length === 1) {
@@ -385,15 +423,16 @@ export class MaiSong extends MaiPlugin {
       const first = typeof payload === 'string' ? payload : toSegment(payload)
       await this.reply(['您要找的是不是：', ...(Array.isArray(first) ? first : [first])], true)
     } else if (result.length <= 5) {
-      let msg = `未找到别名为「${name}」的歌曲，但找到「${result.length}」个相似标题的曲目：\n`
-      for (const song of [...result].sort((a, b) => a.song_id - b.song_id)) {
-        msg += `${songLine(song)}\n`
-      }
+      const lines = songCandidateLines([...result].sort((a, b) => a.song_id - b.song_id), e)
+      const header = `未找到别名为「${name}」的歌曲，您要找的是不是：`
+      let msg = `${header}\n${lines.join('\n')}\n`
       msg += `※ 发送「#${H()} song <ID>」可直接按曲目 ID 查询`
       await this.reply(msg, true)
     } else {
       const image = await drawSongList(result, page)
-      let msg = `未找到别名为「${name}」的歌曲，但找到「${result.length}」个相似标题的曲目：\n`
+      let msg = fuzzy
+        ? `未找到别名为「${name}」的歌曲，您要找的是不是（共「${result.length}」首相似曲目）：\n`
+        : `未找到别名为「${name}」的歌曲，但找到「${result.length}」个相似标题的曲目：\n`
       await this.reply([msg, toSegment(image)], true)
     }
     return true
@@ -656,36 +695,45 @@ export class MaiAlias extends MaiPlugin {
       await this.reply(`用法：#${H()} alias <曲名|id|别名>\n例：#${H()} alias 悲怆（查询该别名所属曲目的全部别名）`, true)
       return true
     }
-
-    const songs = resolveAliasTargets(raw)
-    if (!songs.length) {
-      await this.reply(
-        `未找到「${raw}」对应的曲目或别名。\n※ 可尝试 #${H()} what ${raw} 或 #${H()} song ${raw} 查找该曲。`,
-        true,
-      )
-      return true
-    }
-
-    // 目标唯一 → 直接展示该曲全部别名；多候选 → 逐首附别名（上限 3 首防刷屏）
-    const lines = []
-    for (const song of songs.slice(0, 3)) {
-      const row = mai.totalAliasList.byId(song.song_id)[0]
-      lines.push(`「${song.song_id}」${song.song_name}`)
-      if (row?.alias?.length) {
-        lines.push(`  别名：${row.alias.join('、')}`)
-      } else {
-        lines.push('  （该曲目暂无收录别名）')
-      }
-    }
-    if (songs.length > 3) {
-      lines.push(`…共 ${songs.length} 首匹配，请用 id 指定曲目查询`)
-    }
-    await this.reply(lines.join('\n'), true)
+    await replyAliasLookup(this, e, raw)
     return true
   }
 }
 
-/** 解析别名查询目标（供 queryAlias 使用；纯 id → 曲名精确 → 别名精确 → 标题包含） */
+/**
+ * 别名查询共用执行体（`#mai alias <曲名>` 与口语「XX有什么别名」同源，防两入口文案漂移）
+ * @param {object} that 命令类实例（提供 reply）
+ * @param {object} e 事件
+ * @param {string} raw 目标（id / 曲名 / 别名；口语入口已剥离 id 前缀）
+ */
+async function replyAliasLookup(that, e, raw) {
+  const songs = resolveAliasTargets(raw)
+  if (!songs.length) {
+    await that.reply(
+      `未找到「${raw}」对应的曲目或别名。\n※ 可尝试 #${H()} what ${raw} 或 #${H()} song ${raw} 查找该曲。`,
+      true,
+    )
+    return
+  }
+
+  // 目标唯一 → 直接展示该曲全部别名；多候选 → 逐首附别名（上限 3 首防刷屏）
+  const lines = []
+  for (const song of songs.slice(0, 3)) {
+    const row = mai.totalAliasList.byId(song.song_id)[0]
+    lines.push(`「${song.song_id}」${song.song_name}`)
+    if (row?.alias?.length) {
+      lines.push(`  别名：${row.alias.join('、')}`)
+    } else {
+      lines.push('  （该曲目暂无收录别名）')
+    }
+  }
+  if (songs.length > 3) {
+    lines.push(`…共 ${songs.length} 首匹配，请用 id 指定曲目查询`)
+  }
+  await that.reply(lines.join('\n'), true)
+}
+
+/** 解析别名查询目标（供 queryAlias 使用；纯 id → 曲名精确 → 别名精确 → 标题包含 → 模糊兜底） */
 export function resolveAliasTargets(raw) {
   const totalList = mai.totalList
   // 1) 纯数字 / id xxxx → id 直查
@@ -708,7 +756,41 @@ export function resolveAliasTargets(raw) {
     if (songs.length) return songs
   }
   // 4) 标题包含
-  return totalList.filter({ title: raw }).slice(0, 10)
+  const contained = totalList.filter({ title: raw }).slice(0, 10)
+  if (contained.length) return contained
+  // 5) 模糊匹配兜底（打错假名/别名仍可反查别名列表）
+  return fuzzySearchSongs(raw, {
+    totalList,
+    totalAliasList: mai.totalAliasList,
+  }).slice(0, 10)
+}
+
+/**
+ * 口语「XX有什么别名 / id 799有什么别名 / id799有什么别名」（无命令头，priority 1500 后置）
+ * 与 `#mai alias <曲名>` 共用 replyAliasLookup；未就绪时静默降级，不打扰普通聊天。
+ */
+export class MaiAliasSay extends MaiPlugin {
+  constructor() {
+    super({
+      name: 'mai-alias-say',
+      dsc: '舞萌DX口语查别名',
+      event: 'message',
+      priority: 1500,
+      rule: [
+        { reg: REG_ALIAS_SAY().source, fnc: 'aliasSay', log: false },
+      ],
+    })
+  }
+
+  async aliasSay(e) {
+    const m = e.msg.match(REG_ALIAS_SAY())
+    if (!m) return false
+    if (!mai.ready && !(await mai.init().catch(() => false))) return false
+    const raw = m[1].trim()
+    if (!raw) return false
+    await replyAliasLookup(this, e, raw)
+    return true
+  }
 }
 
 /** 口语「XX是什么歌」（无命令头，priority 1500 后置；命中处理后 return false 放行，源非阻塞语义） */
